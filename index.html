@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>3학년 3반 체험 신청 시스템</title>
+    <title>3학년 3반 체험 활동 신청</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
@@ -19,23 +19,25 @@
             appId: "1:531736022723:web:90fab577f55a1456635c76"
         };
 
+        // 3학년 3반 전용 데이터 경로 (2학년과 분리)
         const appId = 'program-assign-3-3'; 
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
         const db = getFirestore(app);
         const ADMIN_PW = "2026";
 
+        // 3학년 3반 학생 명렬 및 비밀번호 (첨부 이미지 데이터)
         const studentMaster = {
-            "김도연": "1215", "김민승": "0313", "김세영": "0712", "김예지": "0202",
-            "남선규": "0917", "노아민": "0318", "류강현": "0616", "박민채": "1118",
-            "박소민": "1216", "박소이": "0410", "신편열": "1010", "오홍림": "0527",
-            "이민제": "0329", "이찬우": "0506", "이현지": "0525", "임상민": "0526",
-            "임재성": "0220", "한유정": "0509", "황건호": "1208", "황재호": "0304"
+            "김도연": "1215", "김민승": "0313", "김세영": "0712", "김예지": "0202", "남선규": "0917",
+            "노아민": "0318", "류강현": "0616", "박민채": "1118", "박소민": "1216", "박소이": "0410",
+            "신편열": "1010", "오홍림": "0527", "이민제": "0329", "이찬우": "0506", "이현지": "0525",
+            "임상민": "0526", "임재성": "0220", "한유정": "0509", "황건호": "1208", "황재호": "0304"
         };
 
+        // 3학년 3반 프로그램 배정 인원 (첨부 이미지 데이터)
         const programData = {
             am: [
-                { id: 1, name: "요리-구름도우피자", limit: 3 },
+                { id: 1, name: "요리-구름도우피자", limit: 3 }, // 신편열 포함
                 { id: 2, name: "목공-창의목공", limit: 2 },
                 { id: 3, name: "미디어-디지털캐리커쳐&뱃지만들기", limit: 3 },
                 { id: 4, name: "공예-젤리곰키링", limit: 2 },
@@ -46,7 +48,7 @@
             ],
             pm: [
                 { id: 1, name: "요리-구름도우피자", limit: 2 },
-                { id: 2, name: "목공-창의목공", limit: 3 },
+                { id: 2, name: "목공-창의목공", limit: 3 }, // 신편열 포함
                 { id: 3, name: "미디어-디지털캐리커쳐&뱃지만들기", limit: 2 },
                 { id: 4, name: "공예-젤리곰키링", limit: 2 },
                 { id: 5, name: "예술-와이어드로잉", limit: 3 },
@@ -61,20 +63,24 @@
         let isAdmin = false;
 
         onAuthStateChanged(auth, async (user) => {
-            if (!user) {
-                await signInAnonymously(auth);
-            } else {
-                await fixStudentAssignment();
+            if (!user) await signInAnonymously(auth);
+            else {
                 listenData();
+                fixShin(); // 신편열 학생 자동 고정
             }
         });
 
-        async function fixStudentAssignment() {
-            const fixedName = "신편열";
-            const assignmentRef = doc(db, 'artifacts', appId, 'public', 'data', 'assignments', fixedName);
-            await setDoc(assignmentRef, {
-                name: fixedName, amId: "1", pmId: "2", timestamp: "SYSTEM_FIXED"
-            }, { merge: true });
+        // 신편열 학생 고정 함수
+        async function fixShin() {
+            try {
+                const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'assignments', '신편열');
+                const snap = await getDoc(docRef);
+                if (!snap.exists()) {
+                    await setDoc(docRef, {
+                        name: '신편열', amId: 1, pmId: 2, timestamp: new Date().toISOString()
+                    });
+                }
+            } catch (e) { console.error(e); }
         }
 
         function listenData() {
@@ -82,7 +88,6 @@
             onSnapshot(q, (snapshot) => {
                 assignments = snapshot.docs.map(doc => doc.data());
                 updateUI();
-                if (authenticatedUser && !isAdmin) checkExistingAssignment(authenticatedUser);
             });
         }
 
@@ -94,83 +99,83 @@
                 updateUI(); showMessage("관리자 모드로 접속했습니다.");
                 return; 
             }
-            if (!name) return showMessage("이름을 선택해주세요.", true);
+            if (!name) return showMessage("이름을 선택해 주세요.", true);
             if (studentMaster[name] === inputPw) {
                 authenticatedUser = name; isAdmin = false;
-                updateUI();
-                checkExistingAssignment(name);
-                showMessage(`${name}님, 인증되었습니다.`);
-            } else { showMessage("비밀번호가 틀렸습니다.", true); }
+                updateUI(); 
+                const existing = assignments.find(a => a.name === name);
+                if (existing) {
+                    document.getElementById('amSelect').value = existing.amId;
+                    document.getElementById('pmSelect').value = existing.pmId;
+                }
+                showMessage(`${name}님, 환영합니다.`);
+            } else { showMessage("비밀번호가 맞지 않습니다.", true); }
         };
 
         window.logout = () => {
             authenticatedUser = null; isAdmin = false;
             document.getElementById('studentPw').value = "";
+            document.getElementById('amSelect').value = "";
+            document.getElementById('pmSelect').value = "";
             updateUI();
-            showMessage("로그아웃 되었습니다.");
         };
 
-        function checkExistingAssignment(name) {
-            const existing = assignments.find(a => a.name === name);
-            if (existing && name !== "신편열") {
-                document.getElementById('amSelect').value = existing.amId;
-                document.getElementById('pmSelect').value = existing.pmId;
-                document.getElementById('submitBtn').innerText = "신청 내역 수정하기";
-            }
-        }
-
-        function showSuccessModal() {
-            const modal = document.getElementById('successModal');
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
-        }
-
-        window.closeModal = () => {
-            const modal = document.getElementById('successModal');
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
-        }
-
         window.saveAssignment = async () => {
-            if (!authenticatedUser || isAdmin || authenticatedUser === "신편열") return;
+            if (!authenticatedUser || isAdmin) return;
+            if (authenticatedUser === '신편열') return showMessage("신편열 학생은 고정 대상입니다.", true);
+
             const amId = document.getElementById('amSelect').value;
             const pmId = document.getElementById('pmSelect').value;
-            if (!amId || !pmId) return showMessage("모든 프로그램을 선택하세요.", true);
-            if (amId === pmId) return showMessage("오전/오후 동일 프로그램은 불가합니다.", true);
+            
+            if (!amId || !pmId) return showMessage("두 활동 모두 선택해 주세요.", true);
+            if (amId === pmId) return showMessage("오전과 오후가 같은 활동일 수 없습니다.", true);
 
             const btn = document.getElementById('submitBtn');
             btn.disabled = true;
-            btn.innerText = "정원 확인 중...";
+            btn.innerText = "저장 중...";
 
             try {
                 const snapshot = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', 'assignments'));
-                const latestData = snapshot.docs.map(doc => doc.data()).filter(a => a.name !== authenticatedUser);
-                const amCount = latestData.filter(a => a.amId === amId).length;
-                const pmCount = latestData.filter(a => a.pmId === pmId).length;
-                const amLimit = programData.am.find(p => p.id == amId).limit;
-                const pmLimit = programData.pm.find(p => p.id == pmId).limit;
+                const latest = snapshot.docs.map(doc => doc.data()).filter(a => a.name !== authenticatedUser);
+                
+                const amCount = latest.filter(a => a.amId == amId).length;
+                const pmCount = latest.filter(a => a.pmId == pmId).length;
+                const amLimit = programData.am.find(p=>p.id == amId).limit;
+                const pmLimit = programData.pm.find(p=>p.id == pmId).limit;
 
                 if (amCount >= amLimit || pmCount >= pmLimit) {
-                    showMessage("그 사이 자리가 찼습니다. 다시 선택해주세요.", true);
-                    renderStatusAndOptions();
+                    showMessage("선택하신 활동은 이미 마감되었습니다.", true);
+                    resetButton();
                     return;
                 }
 
                 await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'assignments', authenticatedUser), {
-                    name: authenticatedUser, amId, pmId, timestamp: new Date().toISOString()
+                    name: authenticatedUser, amId: parseInt(amId), pmId: parseInt(pmId), timestamp: new Date().toISOString()
                 });
-                showSuccessModal();
-                btn.disabled = false;
-                btn.innerText = "신청 내역 수정하기";
+                
+                document.getElementById('successModal').classList.remove('hidden');
+                document.getElementById('successModal').classList.add('flex');
+                resetButton();
             } catch (e) {
-                showMessage("저장 중 오류가 발생했습니다.", true);
-                btn.disabled = false;
+                showMessage("저장에 실패했습니다. 다시 시도해 주세요.", true);
+                resetButton();
             }
         };
 
+        function resetButton() {
+            const btn = document.getElementById('submitBtn');
+            btn.disabled = false;
+            const existing = assignments.find(a => a.name === authenticatedUser);
+            btn.innerText = existing ? "신청 내역 수정하기" : "신청 완료";
+        }
+
+        window.closeModal = () => {
+            document.getElementById('successModal').classList.add('hidden');
+            document.getElementById('successModal').classList.remove('flex');
+        };
+
         window.deleteEntry = async (name) => {
-            if (name === "신편열") return;
-            if (confirm(`${name} 학생의 신청을 취소하시겠습니까?`)) {
+            if (confirm(`${name} 학생의 신청 내역을 삭제하시겠습니까?`)) {
                 await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'assignments', name));
             }
         };
@@ -181,7 +186,6 @@
                 document.getElementById('userInfoSection').classList.remove('hidden');
                 document.getElementById('userNameDisplay').innerText = isAdmin ? "관리자" : authenticatedUser;
                 document.getElementById('programSection').classList.remove('locked');
-                if (isAdmin) document.getElementById('programSection').classList.add('hidden');
             } else {
                 document.getElementById('authInputGroup').classList.remove('hidden');
                 document.getElementById('userInfoSection').classList.add('hidden');
@@ -189,82 +193,56 @@
             }
 
             const sel = document.getElementById('studentSelect');
-            const currentVal = sel.value;
+            const currentName = sel.value;
             const doneNames = assignments.map(a => a.name);
             sel.innerHTML = '<option value="">성명 선택</option>';
             Object.keys(studentMaster).sort().forEach(name => {
                 const opt = document.createElement('option');
                 opt.value = name;
-                opt.innerText = name + (doneNames.includes(name) ? " (신청완료)" : "");
+                opt.innerText = name + (doneNames.includes(name) ? " (완료)" : "");
                 sel.appendChild(opt);
             });
-            sel.value = currentVal;
+            sel.value = currentName;
 
-            renderStatusAndOptions();
+            const renderOpts = (type, selectId) => {
+                const selectElem = document.getElementById(selectId);
+                const currentVal = selectElem.value;
+                const others = assignments.filter(a => a.name !== authenticatedUser);
+                
+                selectElem.innerHTML = '<option value="">선택하세요</option>';
+                programData[type].forEach(p => {
+                    const count = others.filter(a => a[`${type}Id`] == p.id).length;
+                    const isFull = count >= p.limit;
+                    const opt = document.createElement('option');
+                    opt.value = p.id;
+                    opt.innerText = `${p.name} (${isFull ? '마감' : (p.limit - count) + '석'})`;
+                    if (isFull) opt.disabled = true;
+                    selectElem.appendChild(opt);
+                });
+                selectElem.value = currentVal;
+            };
+
+            renderOpts('am', 'amSelect');
+            renderOpts('pm', 'pmSelect');
+            renderStatus();
             renderTable();
         }
 
-        function renderStatusAndOptions() {
-            const amUsage = {}; const pmUsage = {};
-            assignments.forEach(a => {
-                amUsage[a.amId] = (amUsage[a.amId] || 0) + 1;
-                pmUsage[a.pmId] = (pmUsage[a.pmId] || 0) + 1;
-            });
-
-            let anyFullSelected = false;
-
-            const draw = (type, usage, statusId, selectId) => {
-                const statusDiv = document.getElementById(statusId);
-                const selectElem = document.getElementById(selectId);
-                const currentVal = selectElem.value;
-                statusDiv.innerHTML = '';
-                selectElem.innerHTML = '<option value="">선택하세요</option>';
-
+        function renderStatus() {
+            const draw = (type, statusId) => {
+                const div = document.getElementById(statusId);
+                div.innerHTML = '';
                 programData[type].forEach(p => {
-                    const count = usage[p.id] || 0;
+                    const count = assignments.filter(a => a[`${type}Id`] == p.id).length;
                     const isFull = count >= p.limit;
-                    const isMine = assignments.find(a => a.name === authenticatedUser)?.[`${type}Id`] == p.id;
-
-                    const bar = document.createElement('div');
-                    bar.className = `p-3 rounded-xl border text-sm flex justify-between items-center ${isFull ? 'bg-red-50 text-red-500 border-red-100' : 'bg-white border-slate-100'}`;
-                    bar.innerHTML = `<span>${p.name}</span> <span class="font-bold font-mono">${count}/${p.limit}</span>`;
-                    statusDiv.appendChild(bar);
-
-                    const opt = document.createElement('option');
-                    opt.value = p.id;
-                    opt.innerText = `${p.name} ${isFull ? '(매진)' : '(' + (p.limit - count) + '석 남음)'}`;
-                    
-                    if (isFull && !isMine) opt.disabled = true;
-                    selectElem.appendChild(opt);
-
-                    if (currentVal == p.id && isFull && !isMine) {
-                        anyFullSelected = true;
-                    }
+                    const item = document.createElement('div');
+                    item.className = `p-3 rounded-xl border text-sm flex justify-between items-center ${isFull ? 'bg-rose-50 text-rose-500 border-rose-100' : 'bg-white border-slate-100'}`;
+                    item.innerHTML = `<span>${p.name}</span> <span class="font-bold">${count}/${p.limit}</span>`;
+                    div.appendChild(item);
                 });
-
-                selectElem.value = currentVal;
-                if (currentVal && Array.from(selectElem.options).find(o => o.value == currentVal)?.disabled) {
-                    selectElem.value = "";
-                }
             };
-
-            draw('am', amUsage, 'amStatus', 'amSelect');
-            draw('pm', pmUsage, 'pmStatus', 'pmSelect');
-
-            const submitBtn = document.getElementById('submitBtn');
-            if (authenticatedUser === "신편열") {
-                submitBtn.disabled = true;
-                submitBtn.innerText = "배정 완료 (수정 불가)";
-            } else if (anyFullSelected) {
-                submitBtn.disabled = true;
-                submitBtn.innerText = "매진된 항목 포함됨";
-                submitBtn.classList.replace('bg-blue-600', 'bg-slate-400');
-            } else {
-                submitBtn.disabled = false;
-                submitBtn.classList.replace('bg-slate-400', 'bg-blue-600');
-                const existing = assignments.find(a => a.name === authenticatedUser);
-                submitBtn.innerText = existing ? "신청 내역 수정하기" : "신청 완료";
-            }
+            draw('am', 'amStatus');
+            draw('pm', 'pmStatus');
         }
 
         function renderTable() {
@@ -272,13 +250,13 @@
             tbody.innerHTML = '';
             [...assignments].sort((a,b)=>a.name.localeCompare(b.name, 'ko')).forEach(a => {
                 const tr = document.createElement('tr');
-                tr.className = "border-b hover:bg-slate-50 transition-colors";
+                tr.className = "border-b text-sm transition-colors hover:bg-slate-50";
                 tr.innerHTML = `
-                    <td class="p-4 font-bold text-slate-700">${a.name}</td>
-                    <td class="p-4 text-sm text-blue-600">${programData.am.find(p=>p.id==a.amId)?.name || "-"}</td>
-                    <td class="p-4 text-sm text-orange-600">${programData.pm.find(p=>p.id==a.pmId)?.name || "-"}</td>
-                    <td class="p-4 text-center">
-                        ${(isAdmin && a.name !== "신편열") ? `<button onclick="deleteEntry('${a.name}')" class="text-red-400 hover:text-red-600 text-xs underline font-bold">삭제</button>` : '-'}
+                    <td class="p-3 font-bold text-slate-700">${a.name}</td>
+                    <td class="p-3 text-blue-600">${programData.am.find(p=>p.id==a.amId)?.name || "-"}</td>
+                    <td class="p-3 text-orange-600">${programData.pm.find(p=>p.id==a.pmId)?.name || "-"}</td>
+                    <td class="p-3 text-center">
+                        ${isAdmin ? `<button onclick="deleteEntry('${a.name}')" class="text-rose-400 font-bold">삭제</button>` : (a.name === authenticatedUser ? '<span class="text-emerald-500 font-bold">내 신청</span>' : '-')}
                     </td>
                 `;
                 tbody.appendChild(tr);
@@ -288,110 +266,101 @@
 
         window.showMessage = (msg, isErr) => {
             const box = document.getElementById('msgBox');
-            box.innerText = msg; box.className = `mt-4 p-4 rounded-2xl text-center text-xs font-bold ${isErr ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`;
+            box.innerText = msg; box.className = `mt-4 p-4 rounded-xl text-center text-xs font-bold ${isErr ? 'bg-rose-100 text-rose-600' : 'bg-emerald-100 text-emerald-600'}`;
             box.classList.remove('hidden'); setTimeout(() => box.classList.add('hidden'), 3000);
         };
     </script>
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap');
-        body { font-family: 'Noto Sans KR', sans-serif; background-color: #f1f5f9; -webkit-tap-highlight-color: transparent; }
-        .card { background: white; border-radius: 28px; box-shadow: 0 10px 25px -5px rgba(0,0,0,0.05); }
+        body { font-family: 'Noto Sans KR', sans-serif; background-color: #f8fafc; color: #334155; }
+        .card { background: white; border-radius: 24px; box-shadow: 0 4px 20px -5px rgba(0,0,0,0.05); }
         .locked { opacity: 0.3; pointer-events: none; filter: grayscale(1); }
-        .modal-overlay { background: rgba(15, 23, 42, 0.8); backdrop-filter: blur(4px); }
+        .modal-overlay { background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(4px); }
     </style>
 </head>
-<body class="p-4 md:p-10 pb-20">
-    <!-- 신청 완료 모달 -->
+<body class="p-4 md:p-8">
     <div id="successModal" class="fixed inset-0 z-50 hidden items-center justify-center p-6 modal-overlay">
         <div class="bg-white rounded-[32px] p-8 max-w-sm w-full text-center shadow-2xl">
-            <div class="w-20 h-20 bg-green-100 text-green-600 rounded-full flex items-center justify-center mx-auto mb-6 text-4xl">✓</div>
-            <h3 class="text-2xl font-black text-slate-900 mb-2">신청이 완료되었습니다</h3>
-            <p class="text-slate-500 mb-8 font-medium leading-relaxed">선택하신 체험 프로그램이<br>정상적으로 저장되었습니다.</p>
-            <button onclick="closeModal()" class="w-full py-4 bg-slate-900 text-white rounded-2xl font-black shadow-xl transition-transform active:scale-95">확인</button>
+            <div class="text-4xl mb-4">✨</div>
+            <h3 class="text-2xl font-black mb-2 text-slate-800">신청 완료!</h3>
+            <p class="text-slate-500 mb-8">체험 프로그램 배정이 정상적으로 기록되었습니다.</p>
+            <button onclick="closeModal()" class="w-full py-4 bg-indigo-600 text-white rounded-2xl font-bold shadow-lg shadow-indigo-100">확인</button>
         </div>
     </div>
 
     <div class="max-w-6xl mx-auto space-y-8">
-        <header class="text-center py-6">
-            <h1 class="text-4xl font-black text-slate-900 tracking-tight mb-2">3학년 3반 체험 신청</h1>
-            <p class="text-slate-500 font-medium italic">매진된 프로그램은 선택할 수 없으며, 실시간으로 인원이 업데이트됩니다.</p>
+        <header class="text-center py-4">
+            <h1 class="text-3xl font-black text-slate-900 tracking-tight">3학년 3반 체험 활동 신청</h1>
+            <p class="text-slate-400 mt-2 font-medium">활동별 인원이 한정되어 있으니 서둘러 신청해 주세요.</p>
         </header>
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            <!-- 왼쪽: 인증 및 신청 폼 -->
-            <div class="lg:col-span-4 space-y-6">
-                <section id="authCard" class="card p-8 border-t-8 border-blue-600">
-                    <h2 class="font-black text-slate-800 text-xs uppercase tracking-widest mb-6 flex items-center">
-                        <span class="w-2 h-2 bg-blue-600 rounded-full mr-2"></span> 1. 본인 확인
-                    </h2>
+            <!-- 왼쪽 제어존 -->
+            <div class="lg:col-span-4 space-y-8">
+                <section class="card p-8 border-t-[6px] border-indigo-500">
+                    <h2 class="font-bold text-slate-800 mb-6 flex items-center gap-2">🔑 본인 확인</h2>
                     <div id="authInputGroup" class="space-y-4">
-                        <select id="studentSelect" class="w-full p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-bold appearance-none"></select>
-                        <input id="studentPw" type="password" class="w-full p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-mono" placeholder="비밀번호 (생일 4자리)">
-                        <button onclick="handleAuth()" class="w-full py-4 bg-slate-900 text-white rounded-2xl font-black shadow-lg transition-transform active:scale-95">인증하기</button>
+                        <select id="studentSelect" class="w-full p-4 rounded-2xl bg-slate-50 border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-500"></select>
+                        <input id="studentPw" type="password" class="w-full p-4 rounded-2xl bg-slate-50 border border-slate-200 outline-none focus:ring-2 focus:ring-indigo-500" placeholder="비밀번호 (생일 4자리)">
+                        <button onclick="handleAuth()" class="w-full py-4 bg-slate-900 text-white rounded-2xl font-bold hover:scale-[1.02] transition-transform">신청 시스템 접속</button>
                     </div>
-                    <div id="userInfoSection" class="hidden text-center py-4 space-y-4">
-                        <p class="font-black text-2xl text-slate-800"><span id="userNameDisplay"></span>님 반갑습니다.</p>
-                        <button onclick="logout()" class="px-4 py-2 text-slate-400 text-xs underline font-bold">로그아웃</button>
+                    <div id="userInfoSection" class="hidden text-center py-4 bg-indigo-50 rounded-2xl border border-indigo-100">
+                        <p class="font-black text-xl text-indigo-700 mb-1"><span id="userNameDisplay"></span>님</p>
+                        <button onclick="logout()" class="text-slate-400 text-xs underline">로그아웃/다른 학생 접속</button>
                     </div>
                     <div id="msgBox" class="hidden"></div>
                 </section>
 
-                <section id="programSection" class="card p-8 border-t-8 border-orange-500 locked">
-                    <h2 class="font-black text-slate-800 text-xs uppercase tracking-widest mb-6 flex items-center">
-                        <span class="w-2 h-2 bg-orange-500 rounded-full mr-2"></span> 2. 프로그램 선택
-                    </h2>
+                <section id="programSection" class="card p-8 border-t-[6px] border-amber-500 locked">
+                    <h2 class="font-bold text-slate-800 mb-6 flex items-center gap-2">🎨 프로그램 선택</h2>
                     <div class="space-y-6">
                         <div>
-                            <label class="text-[10px] font-black text-blue-500 block mb-2 px-1 tracking-widest">오전 프로그램</label>
-                            <select id="amSelect" onchange="renderStatusAndOptions()" class="w-full p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-bold"></select>
+                            <label class="text-xs font-black text-slate-400 uppercase mb-2 block">오전 활동</label>
+                            <select id="amSelect" class="w-full p-4 rounded-2xl bg-slate-50 border border-slate-200 outline-none"></select>
                         </div>
                         <div>
-                            <label class="text-[10px] font-black text-orange-500 block mb-2 px-1 tracking-widest">오후 프로그램</label>
-                            <select id="pmSelect" onchange="renderStatusAndOptions()" class="w-full p-4 rounded-2xl bg-slate-50 ring-1 ring-slate-200 outline-none focus:ring-2 focus:ring-blue-500 font-bold"></select>
+                            <label class="text-xs font-black text-slate-400 uppercase mb-2 block">오후 활동</label>
+                            <select id="pmSelect" class="w-full p-4 rounded-2xl bg-slate-50 border border-slate-200 outline-none"></select>
                         </div>
-                        <button id="submitBtn" onclick="saveAssignment()" class="w-full py-5 bg-blue-600 text-white rounded-2xl font-black shadow-xl shadow-blue-100 transition-all active:scale-95 disabled:cursor-not-allowed">신청 완료</button>
+                        <button id="submitBtn" onclick="saveAssignment()" class="w-full py-5 bg-amber-500 text-white rounded-[20px] font-black text-lg shadow-xl shadow-amber-100 hover:bg-amber-600">활동 신청하기</button>
                     </div>
                 </section>
             </div>
 
-            <!-- 오른쪽: 현황 정보 -->
-            <div class="lg:col-span-8 space-y-6">
+            <!-- 오른쪽 현황존 -->
+            <div class="lg:col-span-8 space-y-8">
                 <section class="card p-8">
-                    <h2 class="font-black text-slate-800 mb-8 flex items-center text-xl">
-                        <span class="mr-3 text-2xl">📊</span> 실시간 인원 현황
+                    <h2 class="font-bold text-slate-800 mb-6 flex justify-between items-center">
+                        <span>📊 활동별 실시간 현황</span>
+                        <span class="text-xs font-bold text-indigo-500 bg-indigo-50 px-3 py-1 rounded-full">총 <span id="totalCount">0</span>명 신청완료</span>
                     </h2>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
                         <div>
-                            <p class="text-[10px] font-black text-slate-400 mb-4 tracking-[0.2em] uppercase">오전 프로그램 현황</p>
-                            <div id="amStatus" class="space-y-3"></div>
+                            <p class="text-xs font-black text-blue-500 mb-4 border-l-4 border-blue-500 pl-2">오전 프로그램</p>
+                            <div id="amStatus" class="space-y-2"></div>
                         </div>
                         <div>
-                            <p class="text-[10px] font-black text-slate-400 mb-4 tracking-[0.2em] uppercase">오후 프로그램 현황</p>
-                            <div id="pmStatus" class="space-y-3"></div>
+                            <p class="text-xs font-black text-orange-500 mb-4 border-l-4 border-orange-500 pl-2">오후 프로그램</p>
+                            <div id="pmStatus" class="space-y-2"></div>
                         </div>
                     </div>
                 </section>
 
-                <section class="card p-8">
-                    <div class="flex justify-between items-center mb-8">
-                        <h2 class="font-black text-slate-800 flex items-center text-xl">
-                            <span class="mr-3 text-2xl">📋</span> 신청 완료 명단
-                        </h2>
-                        <span class="text-xs font-black text-slate-500 bg-slate-100 px-4 py-2 rounded-full font-mono">
-                            총원: <span id="totalCount" class="text-blue-600">0</span> / 20
-                        </span>
+                <section class="card p-0 overflow-hidden">
+                    <div class="p-8 pb-4">
+                        <h2 class="font-bold text-slate-800">📝 전체 신청 명단</h2>
                     </div>
                     <div class="overflow-x-auto">
                         <table class="w-full text-left border-collapse">
                             <thead>
-                                <tr class="bg-slate-50 text-[10px] text-slate-400 font-black uppercase tracking-widest">
-                                    <th class="p-4 rounded-l-xl">성명</th>
+                                <tr class="bg-slate-50 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                                    <th class="p-4 pl-8">성명</th>
                                     <th class="p-4">오전 선택</th>
                                     <th class="p-4">오후 선택</th>
-                                    <th class="p-4 text-center rounded-r-xl">관리</th>
+                                    <th class="p-4 text-center pr-8">비고</th>
                                 </tr>
                             </thead>
-                            <tbody id="assignmentTable" class="divide-y divide-slate-50"></tbody>
+                            <tbody id="assignmentTable"></tbody>
                         </table>
                     </div>
                 </section>
