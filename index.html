@@ -65,22 +65,18 @@
             if (!user) {
                 await signInAnonymously(auth);
             } else {
-                // 신편열 학생 데이터 강제 고정 (로그인 여부와 상관없이 DB에 초기 세팅)
                 await fixStudentAssignment();
                 listenData();
             }
         });
 
-        // 신편열 학생 고정 배정 함수
         async function fixStudentAssignment() {
             const fixedStudent = "신편열";
             const assignmentRef = doc(db, 'artifacts', appId, 'public', 'data', 'assignments', fixedStudent);
-            
-            // 데이터가 없는 경우에만 새로 저장 (또는 항상 업데이트하여 고정)
             await setDoc(assignmentRef, {
                 name: fixedStudent,
-                amId: "1", // 요리-구름도우피자
-                pmId: "2", // 목공-창의목공
+                amId: "1",
+                pmId: "2",
                 timestamp: "FIXED_BY_ADMIN"
             }, { merge: true });
         }
@@ -90,6 +86,7 @@
             onSnapshot(q, (snapshot) => {
                 assignments = snapshot.docs.map(doc => doc.data());
                 updateUI();
+                // 데이터 업데이트 시 확정 내역이 있는지만 체크하고, 입력 중인 값은 건드리지 않음
                 if (authenticatedUser && !isAdmin) checkExistingAssignment(authenticatedUser);
             }, (error) => {
                 console.error("데이터 수신 오류:", error);
@@ -120,6 +117,8 @@
             authenticatedUser = null; isAdmin = false;
             document.getElementById('studentPw').value = "";
             document.getElementById('studentSelect').value = "";
+            document.getElementById('amSelect').value = "";
+            document.getElementById('pmSelect').value = "";
             updateUI();
             showMessage("로그아웃 되었습니다.");
         };
@@ -127,31 +126,34 @@
         function checkExistingAssignment(name) {
             const existing = assignments.find(a => a.name === name);
             const btn = document.getElementById('submitBtn');
+            const amSel = document.getElementById('amSelect');
+            const pmSel = document.getElementById('pmSelect');
+
             if (existing) {
-                document.getElementById('amSelect').value = existing.amId;
-                document.getElementById('pmSelect').value = existing.pmId;
+                // 저장된 내역이 있는 경우에만 그 값으로 세팅 (이미 선택 중인 것이 있다면 유지 로직은 renderAllOptions가 수행)
+                if(!amSel.value) amSel.value = existing.amId;
+                if(!pmSel.value) pmSel.value = existing.pmId;
+                
                 btn.innerText = "신청 내역 수정하기";
                 btn.className = "w-full py-4 bg-amber-500 text-white rounded-2xl font-bold shadow-lg transition-all hover:bg-amber-600 cursor-pointer";
                 
-                // 신편열 학생인 경우 수정 불가 처리 (선택사항)
                 if (name === "신편열") {
                     btn.innerText = "배정 완료 (수정 불가)";
                     btn.disabled = true;
                     btn.className = "w-full py-4 bg-slate-400 text-white rounded-2xl font-bold shadow-lg cursor-not-allowed";
-                    document.getElementById('amSelect').disabled = true;
-                    document.getElementById('pmSelect').disabled = true;
+                    amSel.disabled = true;
+                    pmSel.disabled = true;
                 } else {
                     btn.disabled = false;
-                    document.getElementById('amSelect').disabled = false;
-                    document.getElementById('pmSelect').disabled = false;
+                    amSel.disabled = false;
+                    pmSel.disabled = false;
                 }
             } else {
-                document.getElementById('amSelect').value = "";
-                document.getElementById('pmSelect').value = "";
+                // ★ 중요: 신규 신청자는 값을 초기화하지 않고 현재 드롭다운 상태를 유지함
                 btn.innerText = "신청 완료";
                 btn.disabled = false;
-                document.getElementById('amSelect').disabled = false;
-                document.getElementById('pmSelect').disabled = false;
+                amSel.disabled = false;
+                pmSel.disabled = false;
                 btn.className = "w-full py-4 bg-blue-600 text-white rounded-2xl font-bold shadow-lg transition-all hover:bg-blue-700 cursor-pointer";
             }
         }
@@ -234,27 +236,49 @@
             const draw = (type, usage, statusId, selectId) => {
                 const statusDiv = document.getElementById(statusId);
                 const selectElem = document.getElementById(selectId);
-                const current = selectElem.value;
+                
+                // 현재 내가 마우스/터치로 골라놓은 값 백업
+                const preSelectedValue = selectElem.value;
+                
                 statusDiv.innerHTML = '';
                 selectElem.innerHTML = '<option value="">선택하세요</option>';
 
                 programData[type].forEach(p => {
                     const count = usage[p.id] || 0;
                     const isFull = count >= p.limit;
-                    const isMy = authenticatedUser && assignments.find(a => a.name === authenticatedUser)?.[`${type}Id`] == p.id;
+                    
+                    // 내 이미 확정된 내역인지 확인
+                    const myInfo = assignments.find(a => a.name === authenticatedUser);
+                    const isMyConfirmed = myInfo && myInfo[`${type}Id`] == p.id;
 
+                    // 현황 바 업데이트
                     const bar = document.createElement('div');
                     bar.className = `p-2 rounded-lg border text-xs flex justify-between ${isFull ? 'bg-red-50 text-red-500 border-red-100' : 'bg-white border-slate-100'}`;
                     bar.innerHTML = `<span>${p.name}</span> <span class="font-bold">${count}/${p.limit}</span>`;
                     statusDiv.appendChild(bar);
 
+                    // 드롭다운 옵션 생성
                     const opt = document.createElement('option');
                     opt.value = p.id;
                     opt.innerText = `${p.name} (${isFull ? '매진' : (p.limit-count)+'석 남음'})`;
-                    if (isFull && !isMy) opt.disabled = true;
+                    
+                    // 마감되었지만 내 확정 내역이 아니고, 내가 현재 선택 중인 것도 아니면 비활성화
+                    if (isFull && !isMyConfirmed && preSelectedValue != p.id) {
+                        opt.disabled = true;
+                    }
                     selectElem.appendChild(opt);
                 });
-                selectElem.value = current;
+
+                // ★ 핵심 로직: 백업했던 값이 여전히 선택 가능한(disabled가 아닌) 상태라면 복구
+                if (preSelectedValue) {
+                    const targetOpt = Array.from(selectElem.options).find(o => o.value == preSelectedValue);
+                    if (targetOpt && !targetOpt.disabled) {
+                        selectElem.value = preSelectedValue;
+                    } else {
+                        // 선택했던 프로그램이 그 사이 마감된 경우에만 해당 드롭다운만 초기화
+                        selectElem.value = ""; 
+                    }
+                }
             };
             draw('am', amUsage, 'amStatus', 'amSelect');
             draw('pm', pmUsage, 'pmStatus', 'pmSelect');
