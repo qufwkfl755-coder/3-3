@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>3학년 3반 체험 신청 시스템</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, collection, onSnapshot, deleteDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        const firebaseConfig = {
+            apiKey: "AIzaSyBJ-N3AHOzMDSBqKKFtW-kGIGJc6pJJLuw",
+            authDomain: "sn2-2-99263.firebaseapp.com",
+            projectId: "sn2-2-99263",
+            storageBucket: "sn2-2-99263.firebasestorage.app",
+            messagingSenderId: "531736022723",
+            appId: "1:531736022723:web:90fab577f55a1456635c76"
+        };
+
+        const appId = 'program-assign-3-3'; 
+        
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const ADMIN_PW = "2026";
+
+        const studentMaster = {
+            "김도연": "1215", "김민승": "0313", "김세영": "0712", "김예지": "0202",
+            "남선규": "0917", "노아민": "0318", "류강현": "0616", "박민채": "1118",
+            "박소민": "1216", "박소이": "0410", "신편열": "1010", "오홍림": "0527",
+            "이민제": "0329", "이찬우": "0506", "이현지": "0525", "임상민": "0526",
+            "임재성": "0220", "한유정": "0509", "황건호": "1208", "황재호": "0304"
+        };
+
+        const programData = {
+            am: [
+                { id: 1, name: "요리-구름도우피자", limit: 3 },
+                { id: 2, name: "목공-창의목공", limit: 2 },
+                { id: 3, name: "미디어-디지털캐리커쳐&뱃지만들기", limit: 3 },
+                { id: 4, name: "공예-젤리곰키링", limit: 2 },
+                { id: 5, name: "예술-와이어드로잉", limit: 3 },
+                { id: 6, name: "공예-클레이페인팅숍", limit: 2 },
+                { id: 7, name: "원예-테라리움", limit: 3 },
+                { id: 8, name: "스포츠-골든에이지", limit: 2 }
+            ],
+            pm: [
+                { id: 1, name: "요리-구름도우피자", limit: 2 },
+                { id: 2, name: "목공-창의목공", limit: 3 },
+                { id: 3, name: "미디어-디지털캐리커쳐&뱃지만들기", limit: 2 },
+                { id: 4, name: "공예-젤리곰키링", limit: 2 },
+                { id: 5, name: "예술-와이어드로잉", limit: 3 },
+                { id: 6, name: "공예-클레이페인팅숍", limit: 2 },
+                { id: 7, name: "원예-테라리움", limit: 3 },
+                { id: 8, name: "스포츠-골든에이지", limit: 3 }
+            ]
+        };
+
+        let assignments = [];
+        let authenticatedUser = null; 
+        let isAdmin = false;
+
+        onAuthStateChanged(auth, async (user) => {
+            if (!user) {
+                await signInAnonymously(auth);
+            } else {
+                // 신편열 학생 데이터 강제 고정 (로그인 여부와 상관없이 DB에 초기 세팅)
+                await fixStudentAssignment();
+                listenData();
+            }
+        });
+
+        // 신편열 학생 고정 배정 함수
+        async function fixStudentAssignment() {
+            const fixedStudent = "신편열";
+            const assignmentRef = doc(db, 'artifacts', appId, 'public', 'data', 'assignments', fixedStudent);
+            
+            // 데이터가 없는 경우에만 새로 저장 (또는 항상 업데이트하여 고정)
+            await setDoc(assignmentRef, {
+                name: fixedStudent,
+                amId: "1", // 요리-구름도우피자
+                pmId: "2", // 목공-창의목공
+                timestamp: "FIXED_BY_ADMIN"
+            }, { merge: true });
+        }
+
+        function listenData() {
+            const q = collection(db, 'artifacts', appId, 'public', 'data', 'assignments');
+            onSnapshot(q, (snapshot) => {
+                assignments = snapshot.docs.map(doc => doc.data());
+                updateUI();
+                if (authenticatedUser && !isAdmin) checkExistingAssignment(authenticatedUser);
+            }, (error) => {
+                console.error("데이터 수신 오류:", error);
+            });
+        }
+
+        window.handleAuth = () => {
+            const name = document.getElementById('studentSelect').value;
+            const inputPw = document.getElementById('studentPw').value.trim();
+            if (inputPw === ADMIN_PW) { 
+                isAdmin = true; 
+                authenticatedUser = "ADMIN"; 
+                updateUI(); 
+                showMessage("관리자 모드로 접속했습니다.");
+                return; 
+            }
+            if (!name) return showMessage("이름을 선택해주세요.", true);
+            if (studentMaster[name] === inputPw) {
+                authenticatedUser = name;
+                isAdmin = false;
+                updateUI();
+                checkExistingAssignment(name);
+                showMessage(`${name}님, 인증되었습니다.`);
+            } else { showMessage("비밀번호가 틀렸습니다. (생일 4자리)", true); }
+        };
+
+        window.logout = () => {
+            authenticatedUser = null; isAdmin = false;
+            document.getElementById('studentPw').value = "";
+            document.getElementById('studentSelect').value = "";
+            updateUI();
+            showMessage("로그아웃 되었습니다.");
+        };
+
+        function checkExistingAssignment(name) {
+            const existing = assignments.find(a => a.name === name);
+            const btn = document.getElementById('submitBtn');
+            if (existing) {
+                document.getElementById('amSelect').value = existing.amId;
+                document.getElementById('pmSelect').value = existing.pmId;
+                btn.innerText = "신청 내역 수정하기";
+                btn.className = "w-full py-4 bg-amber-500 text-white rounded-2xl font-bold shadow-lg transition-all hover:bg-amber-600 cursor-pointer";
+                
+                // 신편열 학생인 경우 수정 불가 처리 (선택사항)
+                if (name === "신편열") {
+                    btn.innerText = "배정 완료 (수정 불가)";
+                    btn.disabled = true;
+                    btn.className = "w-full py-4 bg-slate-400 text-white rounded-2xl font-bold shadow-lg cursor-not-allowed";
+                    document.getElementById('amSelect').disabled = true;
+                    document.getElementById('pmSelect').disabled = true;
+                } else {
+                    btn.disabled = false;
+                    document.getElementById('amSelect').disabled = false;
+                    document.getElementById('pmSelect').disabled = false;
+                }
+            } else {
+                document.getElementById('amSelect').value = "";
+                document.getElementById('pmSelect').value = "";
+                btn.innerText = "신청 완료";
+                btn.disabled = false;
+                document.getElementById('amSelect').disabled = false;
+                document.getElementById('pmSelect').disabled = false;
+                btn.className = "w-full py-4 bg-blue-600 text-white rounded-2xl font-bold shadow-lg transition-all hover:bg-blue-700 cursor-pointer";
+            }
+        }
+
+        window.saveAssignment = async () => {
+            if (!authenticatedUser || isAdmin || authenticatedUser === "신편열") return;
+            const amId = document.getElementById('amSelect').value;
+            const pmId = document.getElementById('pmSelect').value;
+            if (!amId || !pmId) return showMessage("오전/오후 프로그램을 모두 선택하세요.", true);
+            if (amId === pmId) return showMessage("오전/오후 동일한 프로그램은 신청 불가합니다.", true);
+
+            try {
+                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'assignments', authenticatedUser), {
+                    name: authenticatedUser, amId, pmId, timestamp: new Date().toISOString()
+                });
+                showMessage("성공적으로 저장되었습니다!");
+            } catch (e) {
+                showMessage("저장 중 오류가 발생했습니다.", true);
+            }
+        };
+
+        window.deleteEntry = async (name) => {
+            if (name === "신편열") {
+                showMessage("고정된 데이터는 삭제할 수 없습니다.", true);
+                return;
+            }
+            if (confirm(`${name} 학생의 데이터를 삭제하시겠습니까?`)) {
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'assignments', name));
+            }
+        };
+
+        function updateUI() {
+            const userInfoSection = document.getElementById('userInfoSection');
+            const authInputGroup = document.getElementById('authInputGroup');
+            const programSection = document.getElementById('programSection');
+            const adminBadge = document.getElementById('adminBadge');
+
+            if (authenticatedUser) {
+                authInputGroup.classList.add('hidden');
+                userInfoSection.classList.remove('hidden');
+                document.getElementById('userNameDisplay').innerText = isAdmin ? "관리자" : authenticatedUser;
+                if (isAdmin) {
+                    programSection.classList.add('hidden');
+                    adminBadge.classList.remove('hidden');
+                } else {
+                    programSection.classList.remove('hidden');
+                    programSection.classList.remove('locked');
+                    adminBadge.classList.add('hidden');
+                }
+            } else {
+                authInputGroup.classList.remove('hidden');
+                userInfoSection.classList.add('hidden');
+                programSection.classList.add('locked');
+                adminBadge.classList.add('hidden');
+            }
+
+            const sel = document.getElementById('studentSelect');
+            const currentVal = sel.value;
+            const doneNames = assignments.map(a => a.name);
+            sel.innerHTML = '<option value="">성명 선택</option>';
+            Object.keys(studentMaster).sort().forEach(name => {
+                const opt = document.createElement('option');
+                opt.value = name;
+                opt.innerText = name + (doneNames.includes(name) ? " (완료)" : "");
+                sel.appendChild(opt);
+            });
+            sel.value = currentVal;
+
+            renderAllOptions();
+            renderTable();
+        }
+
+        function renderAllOptions() {
+            const amUsage = {}; const pmUsage = {};
+            assignments.forEach(a => {
+                amUsage[a.amId] = (amUsage[a.amId] || 0) + 1;
+                pmUsage[a.pmId] = (pmUsage[a.pmId] || 0) + 1;
+            });
+
+            const draw = (type, usage, statusId, selectId) => {
+                const statusDiv = document.getElementById(statusId);
+                const selectElem = document.getElementById(selectId);
+                const current = selectElem.value;
+                statusDiv.innerHTML = '';
+                selectElem.innerHTML = '<option value="">선택하세요</option>';
+
+                programData[type].forEach(p => {
+                    const count = usage[p.id] || 0;
+                    const isFull = count >= p.limit;
+                    const isMy = authenticatedUser && assignments.find(a => a.name === authenticatedUser)?.[`${type}Id`] == p.id;
+
+                    const bar = document.createElement('div');
+                    bar.className = `p-2 rounded-lg border text-xs flex justify-between ${isFull ? 'bg-red-50 text-red-500 border-red-100' : 'bg-white border-slate-100'}`;
+                    bar.innerHTML = `<span>${p.name}</span> <span class="font-bold">${count}/${p.limit}</span>`;
+                    statusDiv.appendChild(bar);
+
+                    const opt = document.createElement('option');
+                    opt.value = p.id;
+                    opt.innerText = `${p.name} (${isFull ? '매진' : (p.limit-count)+'석 남음'})`;
+                    if (isFull && !isMy) opt.disabled = true;
+                    selectElem.appendChild(opt);
+                });
+                selectElem.value = current;
+            };
+            draw('am', amUsage, 'amStatus', 'amSelect');
+            draw('pm', pmUsage, 'pmStatus', 'pmSelect');
+        }
+
+        function renderTable() {
+            const tbody = document.getElementById('assignmentTable');
+            tbody.innerHTML = '';
+            [...assignments].sort((a,b)=>a.name.localeCompare(b.name, 'ko')).forEach(a => {
+                const tr = document.createElement('tr');
+                tr.className = "border-b hover:bg-slate-50 transition-colors";
+                tr.innerHTML = `
+                    <td class="p-3 font-medium">${a.name}</td>
+                    <td class="p-3 text-xs text-blue-600">${programData.am.find(p=>p.id==a.amId)?.name || "-"}</td>
+                    <td class="p-3 text-xs text-orange-600">${programData.pm.find(p=>p.id==a.pmId)?.name || "-"}</td>
+                    <td class="p-3 text-center">${(isAdmin && a.name !== "신편열") ? `<button onclick="deleteEntry('${a.name}')" class="text-red-400 hover:text-red-600 text-xs underline">삭제</button>` : '-'}</td>
+                `;
+                tbody.appendChild(tr);
+            });
+            document.getElementById('totalCount').innerText = assignments.length;
+        }
+
+        window.showMessage = (msg, isErr) => {
+            const box = document.getElementById('msgBox');
+            box.innerText = msg; box.className = `mt-3 p-3 rounded-xl text-center text-[11px] font-bold ${isErr ? 'bg-red-100 text-red-600' : 'bg-green-100 text-green-600'}`;
+            box.classList.remove('hidden'); setTimeout(() => box.classList.add('hidden'), 3000);
+        };
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700&display=swap');
+        body { font-family: 'Noto Sans KR', sans-serif; background-color: #f8fafc; }
+        .card { background: white; border-radius: 24px; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); transition: all 0.3s ease; }
+        .locked { opacity: 0.4; pointer-events: none; filter: grayscale(1); }
+        select { cursor: pointer; }
+    </style>
+</head>
+<body class="p-4 md:p-8 text-slate-800">
+    <div class="max-w-5xl mx-auto space-y-8">
+        <header class="text-center">
+            <h1 class="text-3xl font-extrabold text-slate-900 tracking-tight">3학년 3반 체험 프로그램 신청</h1>
+            <p class="text-slate-500 mt-2 text-sm">실시간 배정 현황을 확인하고 신청하세요.</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div class="lg:col-span-4 space-y-6">
+                <div id="authCard" class="card p-6 border-t-4 border-blue-600">
+                    <div class="flex justify-between items-center mb-4">
+                        <h2 class="font-bold text-slate-800 tracking-tighter italic text-sm">STEP 1. 본인 확인</h2>
+                        <span id="adminBadge" class="hidden px-2 py-1 bg-indigo-100 text-indigo-600 text-[10px] font-bold rounded-full uppercase">Admin Mode</span>
+                    </div>
+                    <div id="authInputGroup" class="space-y-4">
+                        <select id="studentSelect" class="w-full p-4 rounded-2xl bg-slate-50 border-none outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-blue-500 text-sm"></select>
+                        <input id="studentPw" type="password" class="w-full p-4 rounded-2xl bg-slate-50 border-none outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-blue-500 text-sm" placeholder="비밀번호(생일 4자리)">
+                        <button onclick="handleAuth()" class="w-full py-4 bg-slate-900 text-white rounded-2xl font-bold text-sm hover:scale-[1.02] active:scale-95 transition-all cursor-pointer">인증하기</button>
+                    </div>
+                    <div id="userInfoSection" class="hidden text-center py-2 space-y-4">
+                        <div class="flex items-center justify-center space-x-2">
+                            <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                            <span id="userNameDisplay" class="font-bold text-xl text-slate-800"></span>
+                        </div>
+                        <button onclick="logout()" class="w-full py-3 border border-slate-200 text-slate-500 rounded-xl text-xs font-bold hover:bg-slate-50 transition-all cursor-pointer">로그아웃</button>
+                    </div>
+                    <div id="msgBox" class="hidden"></div>
+                </div>
+
+                <div id="programSection" class="card p-6 border-t-4 border-orange-500 locked">
+                    <h2 class="font-bold text-slate-800 mb-6 tracking-tighter italic text-sm">STEP 2. 프로그램 선택</h2>
+                    <div class="space-y-6">
+                        <div>
+                            <label class="text-[10px] font-bold text-blue-500 uppercase tracking-widest block mb-2 ml-1">오전 프로그램 선택</label>
+                            <select id="amSelect" class="w-full p-4 rounded-2xl bg-slate-50 border-none outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-blue-500 text-sm"></select>
+                        </div>
+                        <div>
+                            <label class="text-[10px] font-bold text-orange-500 uppercase tracking-widest block mb-2 ml-1">오후 프로그램 선택</label>
+                            <select id="pmSelect" class="w-full p-4 rounded-2xl bg-slate-50 border-none outline-none ring-1 ring-slate-200 focus:ring-2 focus:ring-blue-500 text-sm"></select>
+                        </div>
+                        <button id="submitBtn" onclick="saveAssignment()" class="w-full py-5 bg-blue-600 text-white rounded-2xl font-bold shadow-xl hover:scale-[1.02] active:scale-95 transition-all cursor-pointer">신청 완료</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="lg:col-span-8 space-y-6">
+                <div class="card p-6">
+                    <h2 class="font-bold text-slate-800 mb-6 flex items-center">
+                        <span class="mr-2 text-xl">📊</span> 실시간 인원 현황
+                    </h2>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+                        <div>
+                            <p class="text-[10px] font-extrabold text-slate-400 mb-3 ml-1 tracking-widest">AM PROGRAMS</p>
+                            <div id="amStatus" class="space-y-2"></div>
+                        </div>
+                        <div>
+                            <p class="text-[10px] font-extrabold text-slate-400 mb-3 ml-1 tracking-widest">PM PROGRAMS</p>
+                            <div id="pmStatus" class="space-y-2"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card p-6 overflow-hidden">
+                    <div class="flex justify-between items-center mb-6">
+                        <h2 class="font-bold text-slate-800 flex items-center text-lg">
+                            <span class="mr-2 text-xl">📋</span> 신청 명단
+                        </h2>
+                        <span class="px-4 py-1.5 bg-slate-100 rounded-full text-[11px] font-bold text-slate-600">
+                            총 <span id="totalCount" class="text-blue-600">0</span>명 신청 완료
+                        </span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left">
+                            <thead>
+                                <tr class="bg-slate-50 text-[10px] font-bold text-slate-400 uppercase tracking-tighter">
+                                    <th class="p-3">성명</th>
+                                    <th class="p-3">오전 프로그램</th>
+                                    <th class="p-3">오후 프로그램</th>
+                                    <th class="p-3 text-center">관리</th>
+                                </tr>
+                            </thead>
+                            <tbody id="assignmentTable" class="divide-y divide-slate-100"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
